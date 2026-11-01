@@ -3,8 +3,11 @@
 -- Passes:
 --   1. shadow cascades (depth-only, one target per cascade)
 --   2. scene into an HDR target (opaque PBR)
---   3. exposure + ACES tone mapping + gamma to the default framebuffer
---   4. GUI/text on top
+--   3. sky, depth-tested against the scene (LEQUAL, no depth write)
+--   4. bloom: prefilter, 3-level downsample, 2-level additive upsample
+--   5. exposure + bloom composite + ACES tone mapping + gamma into an LDR target
+--   6. FXAA from the LDR target to the default framebuffer
+--   7. GUI/text on top
 --
 -- The render script owns all frame state. Gameplay scripts configure it with
 -- messages; they never mutate module state behind its back.
@@ -19,11 +22,27 @@ local MSG_WINDOW_RESIZED = hash("window_resized")
 local SHADOW_MATERIAL = "d3d_shadow_depth"
 local SHADOW_SAMPLERS = { "shadow_map0", "shadow_map1", "shadow_map2" }
 
+local SCENE_SAMPLER = "scene_texture"
+local BLOOM_SAMPLER = "bloom_texture"
+local BLOOM_SOURCE_SAMPLER = "source_texture"
+local LDR_SAMPLER = "ldr_texture"
+
 local function normalise_or_nil(v)
     if not v or vmath.length(v) < 1e-6 then
         return nil
     end
     return vmath.normalize(v)
+end
+
+-- Extracts a normalized direction from a matrix column, guarding against a
+-- degenerate camera basis.
+local function column_direction(column)
+    local direction = vmath.vector3(column.x, column.y, column.z)
+    local length = vmath.length(direction)
+    if length < 1e-6 then
+        return vmath.vector3(0, 0, 0)
+    end
+    return direction / length
 end
 
 local function make_frame_constants()
@@ -42,7 +61,73 @@ end
 local function make_post_constants()
     local constants = render.constant_buffer()
     constants.post_params = vmath.vector4(config.exposure, 1.0, 2.2, 0.12)
+    constants.bloom_params = vmath.vector4(
+        config.bloom and config.bloom_intensity or 0.0,
+        0.0,
+        0.0,
+        0.0
+    )
     return constants
+end
+
+local function make_bloom_constants()
+    local constants = render.constant_buffer()
+    constants.bloom_params = vmath.vector4(config.bloom_threshold, config.bloom_knee, 0, 0)
+    return constants
+end
+
+local function make_sky_constants()
+    local constants = render.constant_buffer()
+    constants.sky_params = vmath.vector4(
+        config.sky_horizon_power,
+        config.sky_sun_intensity,
+        config.sky_glow,
+        math.rad(config.sky_sun_angle * 0.5)
+    )
+    constants.sky_zenith = vmath.vector4(
+        config.sky_zenith_red,
+        config.sky_zenith_green,
+        config.sky_zenith_blue,
+        1.0
+    )
+    constants.sky_horizon = vmath.vector4(
+        config.sky_horizon_red,
+        config.sky_horizon_green,
+        config.sky_horizon_blue,
+        1.0
+    )
+    constants.sky_ground = vmath.vector4(
+        config.sky_ground_red,
+        config.sky_ground_green,
+        config.sky_ground_blue,
+        1.0
+    )
+    constants.sky_sun_color = vmath.vector4(
+        config.sky_sun_red,
+        config.sky_sun_green,
+        config.sky_sun_blue,
+        1.0
+    )
+    constants.sun_direction = vmath.vector4(0, 1, 0, 0)
+    constants.sky_basis_right = vmath.vector4(1, 0, 0, 1)
+    constants.sky_basis_up = vmath.vector4(0, 1, 0, 1)
+    constants.sky_basis_forward = vmath.vector4(0, 0, -1, 0)
+    return constants
+end
+
+local function make_fxaa_constants()
+    local constants = render.constant_buffer()
+    constants.fxaa_params = vmath.vector4(1 / 1280, 1 / 720, config.fxaa and 1.0 or 0.0, 0.0)
+    return constants
+end
+
+local function update_fxaa_constants(self)
+    self.fxaa.fxaa_params = vmath.vector4(
+        1.0 / self.width,
+        1.0 / self.height,
+        config.fxaa and 1.0 or 0.0,
+        0.0
+    )
 end
 
 local function set_default_camera(self)
@@ -57,19 +142,52 @@ local function set_default_camera(self)
     render.set_projection(self.projection)
 end
 
-local function update_scene_target(self)
+local function bloom_size(value)
+    return math.max(1, math.floor(value * 0.5))
+end
+
+local function delete_targets(self)
+    for _, level in ipairs(self.bloom_targets or {}) do
+        targets.delete(level.target)
+    end
+    self.bloom_targets = {}
+    targets.delete(self.scene_target)
+    self.scene_target = nil
+    targets.delete(self.ldr_target)
+    self.ldr_target = nil
+end
+
+-- (Re)creates every full-resolution target and the bloom chain. Called when
+-- the window size changes.
+local function update_targets(self)
     local width = math.max(1, render.get_window_width())
     local height = math.max(1, render.get_window_height())
 
     if width == self.width and height == self.height and self.scene_target then
-        return true
+        return
     end
 
-    targets.delete(self.scene_target)
-    self.scene_target = targets.create_scene(width, height, config.hdr)
+    delete_targets(self)
     self.width = width
     self.height = height
-    return true
+
+    self.scene_target = targets.create_scene(width, height, config.hdr)
+    self.ldr_target = targets.create_ldr(width, height)
+
+    if config.bloom then
+        local bloom_width, bloom_height = width, height
+        for level = 1, config.bloom_levels do
+            bloom_width = bloom_size(bloom_width)
+            bloom_height = bloom_size(bloom_height)
+            self.bloom_targets[level] = {
+                target = targets.create_bloom(bloom_width, bloom_height, config.hdr),
+                width = bloom_width,
+                height = bloom_height,
+            }
+        end
+    end
+
+    update_fxaa_constants(self)
 end
 
 local function create_shadow_targets(self)
@@ -163,9 +281,160 @@ local function update_frame_constants(self, view_position, splits, cascades)
     end
 end
 
+-- Builds the world-space view ray basis the sky shader needs.
+local function update_sky_constants(self, inv_view, fov, aspect)
+    local right = column_direction(inv_view.c0)
+    local up = column_direction(inv_view.c1)
+    local forward = -column_direction(inv_view.c2)
+    local tan_half = math.tan(fov * 0.5)
+
+    local sky = self.sky
+    sky.sky_basis_right = vmath.vector4(right.x, right.y, right.z, tan_half * aspect)
+    sky.sky_basis_up = vmath.vector4(up.x, up.y, up.z, tan_half)
+    sky.sky_basis_forward = vmath.vector4(forward.x, forward.y, forward.z, 0)
+    -- sun_direction is the direction the light travels; the sky wants the
+    -- direction towards the sun.
+    sky.sun_direction = vmath.vector4(
+        -self.sun_direction.x,
+        -self.sun_direction.y,
+        -self.sun_direction.z,
+        0
+    )
+end
+
+local function begin_fullscreen_pass(target, width, height)
+    render.set_render_target(target)
+    render.set_viewport(0, 0, width, height)
+    render.set_camera()
+    render.set_view(vmath.matrix4())
+    render.set_projection(vmath.matrix4())
+    render.set_depth_mask(false)
+    render.disable_state(graphics.STATE_DEPTH_TEST)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.disable_state(graphics.STATE_BLEND)
+end
+
+local function render_scene(self, width, height, camera_enabled)
+    render.set_render_target(self.scene_target)
+    render.set_viewport(0, 0, width, height)
+    render.clear({
+        [graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(
+            config.clear_red,
+            config.clear_green,
+            config.clear_blue,
+            1
+        ),
+        [graphics.BUFFER_TYPE_DEPTH_BIT] = 1.0,
+    })
+
+    if camera_enabled then
+        render.set_camera(self.camera_url, { use_frustum = true })
+    else
+        set_default_camera(self)
+    end
+
+    render.set_depth_mask(true)
+    render.set_depth_func(graphics.COMPARE_FUNC_LESS)
+    render.enable_state(graphics.STATE_DEPTH_TEST)
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.set_cull_face(graphics.FACE_TYPE_BACK)
+    render.disable_state(graphics.STATE_BLEND)
+
+    bind_shadow_textures(self)
+    render.draw(self.pred_model, { constants = self.frame })
+    unbind_shadow_textures()
+
+    if config.sky then
+        -- The sky sits exactly at the far plane: LEQUAL against the cleared
+        -- depth passes where the scene left it at 1.0 and fails under geometry.
+        render.set_depth_mask(false)
+        render.set_depth_func(graphics.COMPARE_FUNC_LEQUAL)
+        render.draw(self.pred_sky, { constants = self.sky })
+        render.set_depth_func(graphics.COMPARE_FUNC_LESS)
+    end
+end
+
+local function render_bloom(self)
+    local levels = self.bloom_targets
+    if not config.bloom or #levels == 0 then
+        return
+    end
+
+    local first = levels[1]
+    begin_fullscreen_pass(first.target, first.width, first.height)
+    render.enable_texture(SCENE_SAMPLER, self.scene_target, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.draw(self.pred_bloom_prefilter, { constants = self.bloom })
+    render.disable_texture(SCENE_SAMPLER)
+
+    for level = 2, #levels do
+        local destination = levels[level]
+        local source = levels[level - 1]
+        begin_fullscreen_pass(destination.target, destination.width, destination.height)
+        render.enable_texture(
+            BLOOM_SOURCE_SAMPLER,
+            source.target,
+            graphics.BUFFER_TYPE_COLOR0_BIT
+        )
+        render.draw(self.pred_bloom_downsample)
+        render.disable_texture(BLOOM_SOURCE_SAMPLER)
+    end
+
+    -- Add each smaller mip back into the next larger one with ONE, ONE.
+    for level = #levels - 1, 1, -1 do
+        local destination = levels[level]
+        local source = levels[level + 1]
+        begin_fullscreen_pass(destination.target, destination.width, destination.height)
+        render.enable_state(graphics.STATE_BLEND)
+        render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE)
+        render.enable_texture(
+            BLOOM_SOURCE_SAMPLER,
+            source.target,
+            graphics.BUFFER_TYPE_COLOR0_BIT
+        )
+        render.draw(self.pred_bloom_upsample)
+        render.disable_texture(BLOOM_SOURCE_SAMPLER)
+        render.disable_state(graphics.STATE_BLEND)
+    end
+end
+
+local function render_post(self, width, height)
+    local bloom_target = self.scene_target
+    if config.bloom and self.bloom_targets[1] then
+        bloom_target = self.bloom_targets[1].target
+    end
+
+    begin_fullscreen_pass(self.ldr_target, width, height)
+    render.enable_texture(SCENE_SAMPLER, self.scene_target, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.enable_texture(BLOOM_SAMPLER, bloom_target, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.draw(self.pred_post, { constants = self.post })
+    render.disable_texture(SCENE_SAMPLER)
+    render.disable_texture(BLOOM_SAMPLER)
+end
+
+local function render_fxaa(self, width, height)
+    begin_fullscreen_pass(render.RENDER_TARGET_DEFAULT, width, height)
+    render.enable_texture(LDR_SAMPLER, self.ldr_target, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.draw(self.pred_fxaa, { constants = self.fxaa })
+    render.disable_texture(LDR_SAMPLER)
+end
+
+local function render_gui(self, width, height)
+    render.set_view(vmath.matrix4())
+    render.set_projection(vmath.matrix4_orthographic(0, width, 0, height, -1, 1))
+    render.enable_state(graphics.STATE_STENCIL_TEST)
+    render.draw(self.pred_gui)
+    render.draw(self.pred_text)
+    render.disable_state(graphics.STATE_STENCIL_TEST)
+end
+
 function init(self)
     self.pred_model = render.predicate({ "d3d_model" })
+    self.pred_sky = render.predicate({ "d3d_sky" })
+    self.pred_bloom_prefilter = render.predicate({ "d3d_bloom_prefilter" })
+    self.pred_bloom_downsample = render.predicate({ "d3d_bloom_downsample" })
+    self.pred_bloom_upsample = render.predicate({ "d3d_bloom_upsample" })
     self.pred_post = render.predicate({ "d3d_post" })
+    self.pred_fxaa = render.predicate({ "d3d_fxaa" })
     self.pred_gui = render.predicate({ "gui" })
     self.pred_text = render.predicate({ "text" })
 
@@ -173,17 +442,19 @@ function init(self)
     self.sun_direction = vmath.vector3(0.413, -0.766, -0.492)
     self.width = 0
     self.height = 0
+    self.bloom_targets = {}
     self.frame = make_frame_constants()
     self.post = make_post_constants()
+    self.bloom = make_bloom_constants()
+    self.sky = make_sky_constants()
+    self.fxaa = make_fxaa_constants()
 
-    update_scene_target(self)
+    update_targets(self)
     create_shadow_targets(self)
 end
 
 function update(self, dt)
-    if not update_scene_target(self) then
-        return
-    end
+    update_targets(self)
 
     local width = self.width
     local height = self.height
@@ -229,59 +500,13 @@ function update(self, dt)
     end
 
     update_frame_constants(self, view_position, splits, cascades)
+    update_sky_constants(self, inv_view, fov, aspect)
 
-    -- Scene pass.
-    render.set_render_target(self.scene_target)
-    render.set_viewport(0, 0, width, height)
-    render.clear({
-        [graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(
-            config.clear_red,
-            config.clear_green,
-            config.clear_blue,
-            1
-        ),
-        [graphics.BUFFER_TYPE_DEPTH_BIT] = 1.0,
-    })
-
-    if camera_enabled then
-        render.set_camera(self.camera_url, { use_frustum = true })
-    else
-        set_default_camera(self)
-    end
-
-    render.set_depth_mask(true)
-    render.set_depth_func(graphics.COMPARE_FUNC_LESS)
-    render.enable_state(graphics.STATE_DEPTH_TEST)
-    render.enable_state(graphics.STATE_CULL_FACE)
-    render.set_cull_face(graphics.FACE_TYPE_BACK)
-    render.disable_state(graphics.STATE_BLEND)
-
-    bind_shadow_textures(self)
-    render.draw(self.pred_model, { constants = self.frame })
-    unbind_shadow_textures()
-
-    -- Present pass.
-    render.set_camera()
-    render.set_render_target(render.RENDER_TARGET_DEFAULT)
-    render.set_viewport(0, 0, width, height)
-    render.set_view(vmath.matrix4())
-    render.set_projection(vmath.matrix4())
-    render.disable_state(graphics.STATE_DEPTH_TEST)
-    render.disable_state(graphics.STATE_CULL_FACE)
-    render.disable_state(graphics.STATE_BLEND)
-    render.set_depth_mask(false)
-
-    render.enable_texture("scene_texture", self.scene_target, graphics.BUFFER_TYPE_COLOR0_BIT)
-    render.draw(self.pred_post, { constants = self.post })
-    render.disable_texture("scene_texture")
-
-    -- GUI on top of the tone-mapped image.
-    render.set_view(vmath.matrix4())
-    render.set_projection(vmath.matrix4_orthographic(0, width, 0, height, -1, 1))
-    render.enable_state(graphics.STATE_STENCIL_TEST)
-    render.draw(self.pred_gui)
-    render.draw(self.pred_text)
-    render.disable_state(graphics.STATE_STENCIL_TEST)
+    render_scene(self, width, height, camera_enabled)
+    render_bloom(self)
+    render_post(self, width, height)
+    render_fxaa(self, width, height)
+    render_gui(self, width, height)
 end
 
 function on_message(self, message_id, message)
@@ -291,13 +516,12 @@ function on_message(self, message_id, message)
             self.sun_direction = direction
         end
     elseif message_id == MSG_WINDOW_RESIZED then
-        update_scene_target(self)
+        update_targets(self)
     end
 end
 
 function final(self)
-    targets.delete(self.scene_target)
-    self.scene_target = nil
+    delete_targets(self)
 
     for i = 1, #(self.shadow_targets or {}) do
         targets.delete(self.shadow_targets[i])

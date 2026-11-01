@@ -57,6 +57,20 @@ def embedded_model(component_id: str, mesh: str, material: str,
     return "\n".join(block)
 
 
+def fullscreen_component(component_id: str, material: str) -> str:
+    """One clip-space quad; the vertex shader ignores the component transform."""
+    data = model_component(
+        component_id, "/example/assets/fullscreen_quad.gltf", material, [], component_id
+    )
+    return (
+        "embedded_components {\n"
+        f'  id: "{component_id}"\n'
+        '  type: "model"\n'
+        f"  data: {quoted(data)}\n"
+        "}\n"
+    )
+
+
 def embedded_camera() -> str:
     data = "aspect_ratio: 1.0\nfov: 0.7854\nnear_z: 0.1\nfar_z: 100.0\nauto_aspect_ratio: 1\n"
     return (
@@ -142,13 +156,16 @@ PBR_TEXTURES = [
 
 def main() -> None:
     # Camera rig.
-    camera = component("orbit", "/example/orbit_camera.script", {"speed": "6.0"})
+    camera = component(
+        "orbit", "/example/orbit_camera.script",
+        {"speed": "6.0", "pitch": "1.0", "distance": "6.2"},
+    )
     camera += embedded_camera()
 
     # Sun and ambient light. The rotation defines the initial light direction.
     sun = component("sun", "/example/sun.script", {"speed": "2.0"})
-    sun += embedded_light("directional_light", "directional_light", (1.0, 0.96, 0.9), 1.4)
-    sun += embedded_light("ambient_light", "ambient_light", (0.55, 0.65, 0.85), 0.22)
+    sun += embedded_light("directional_light", "directional_light", (1.0, 0.96, 0.9), 2.4)
+    sun += embedded_light("ambient_light", "ambient_light", (0.55, 0.65, 0.85), 0.38)
 
     # Scene: a ground slab and five cubes.
     scene = component("scene", "/example/scene.script", {})
@@ -169,24 +186,26 @@ def main() -> None:
             position=position,
         )
 
-    # Fullscreen presentation quad.
-    post_data = model_component(
-        "post", "/example/assets/fullscreen_quad.gltf",
-        "/d3d/materials/post.material", [], "post",
-    )
-    post = (
-        "embedded_components {\n"
-        '  id: "post"\n'
-        '  type: "model"\n'
-        f"  data: {quoted(post_data)}\n"
-        "}\n"
+    # Fullscreen passes. Every component shares the clip-space quad; the
+    # material tag selects which render-script predicate draws it.
+    fullscreen_passes = [
+        ("sky", "/d3d/materials/sky.material"),
+        ("bloom_prefilter", "/d3d/materials/post_bloom_prefilter.material"),
+        ("bloom_downsample", "/d3d/materials/post_bloom_downsample.material"),
+        ("bloom_upsample", "/d3d/materials/post_bloom_upsample.material"),
+        ("post", "/d3d/materials/post.material"),
+        ("fxaa", "/d3d/materials/post_fxaa.material"),
+    ]
+    post = "".join(
+        fullscreen_component(component_id, material)
+        for component_id, material in fullscreen_passes
     )
 
     collection = "name: \"main\"\nscale_along_z: 1\n\n"
     collection += instance("camera", camera)
     collection += instance(
         "sun", sun,
-        rotation=(-0.39713126, -0.3099755, -0.14454396, 0.8516507),
+        rotation=(-0.0636276, -0.9022982, -0.14291, 0.401729),
     )
     collection += instance("scene", scene)
     collection += instance("post", post)

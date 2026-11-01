@@ -1,16 +1,19 @@
 #version 140
 
-// HDR presentation pass: exposure, ACES tone mapping and gamma encoding.
+// HDR presentation pass: bloom composite, exposure, ACES tone mapping and
+// gamma encoding. Writes the LDR image that FXAA reads.
 
 in mediump vec2 var_texcoord0;
 
 out vec4 out_fragColor;
 
 uniform sampler2D scene_texture;
+uniform sampler2D bloom_texture;
 
 uniform d3d_post
 {
-    mediump vec4 post_params; // x: exposure, y: tonemap, z: gamma, w: vignette
+    mediump vec4 post_params;  // x: exposure, y: tonemap, z: gamma, w: vignette
+    mediump vec4 bloom_params; // x: intensity; 0 disables the bloom sample
 };
 
 vec3 aces_fitted(vec3 x)
@@ -29,6 +32,12 @@ void main()
     // while render-target textures are sampled bottom-left; flip V.
     vec2 uv = vec2(var_texcoord0.x, 1.0 - var_texcoord0.y);
     vec3 color = texture(scene_texture, uv).rgb;
+
+    if (bloom_params.x > 0.0)
+    {
+        color += texture(bloom_texture, uv).rgb * bloom_params.x;
+    }
+
     color *= post_params.x;
 
     if (post_params.y > 0.5)

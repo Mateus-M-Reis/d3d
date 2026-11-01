@@ -72,6 +72,7 @@ d3d/
     shadow_depth.material
     shadow_depth_cutout.material
     post_tonemap.material
+    post_bloom_prefilter.material
     post_bloom_downsample.material
     post_bloom_upsample.material
     post_fxaa.material
@@ -117,15 +118,19 @@ is self-contained and every path resolves from the project root.
 │    draws:  d3d_shadow predicate, shadow_depth material       │
 ├──────────────────────────────────────────────────────────────┤
 │ 2. Scene pass → HDR target (RGBA16F + depth texture)         │
-│    a. opaque   (d3d_model)   depth write, back-face cull      │
-│    b. sky      (d3d_sky)     depth test LEQUAL, no write      │
-│    c. alpha    (d3d_alpha)   depth test, no depth write       │
+│    a. opaque   (d3d_model)   depth write, back-face cull     │
+│    b. sky      (d3d_sky)     depth test LEQUAL, no write     │
+│    c. alpha    (d3d_alpha)   phase 2, not implemented yet    │
 ├──────────────────────────────────────────────────────────────┤
-│ 3. Post → default framebuffer                                │
-│    bloom (optional) → ACES tonemap + exposure + gamma        │
-│    → FXAA (optional)                                         │
+│ 3. Bloom (optional) → half/quarter/eighth RGBA16F targets    │
+│    prefilter → downsample ×2 → additive upsample ×2          │
 ├──────────────────────────────────────────────────────────────┤
-│ 4. GUI / text on top of the final image                      │
+│ 4. Post → LDR target (RGBA8)                                 │
+│    bloom composite → ACES tonemap + exposure + gamma         │
+├──────────────────────────────────────────────────────────────┤
+│ 5. FXAA (toggle in the shader) → default framebuffer         │
+├──────────────────────────────────────────────────────────────┤
+│ 6. GUI / text on top of the final image                      │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -141,8 +146,12 @@ still works, with clipping above 1.0.
 | `d3d_shadow` | `d3d_shadow` | Depth-only override for shadow casters |
 | `d3d_model` | `d3d_model` | Opaque PBR/unlit models |
 | `d3d_alpha` | `d3d_alpha` | Alpha-blended models (phase 2) |
-| `d3d_sky` | `d3d_sky` | Skybox |
-| `d3d_post` | `d3d_post` | Fullscreen post-processing quad |
+| `d3d_sky` | `d3d_sky` | Procedural sky |
+| `d3d_bloom_prefilter` | `d3d_bloom_prefilter` | Scene → first bloom mip |
+| `d3d_bloom_downsample` | `d3d_bloom_downsample` | Bloom mip → next mip |
+| `d3d_bloom_upsample` | `d3d_bloom_upsample` | Additive mip → larger mip |
+| `d3d_post` | `d3d_post` | Tone map + bloom composite → LDR |
+| `d3d_fxaa` | `d3d_fxaa` | LDR → default framebuffer |
 | `gui`, `text` | built-ins | UI |
 
 The shadow pass renders the `d3d_model` predicate with
@@ -212,11 +221,16 @@ official directional-shadow example.
 
 ## 7. Post-processing
 
-- **Bloom:** threshold (soft knee) → 3-level downsample → upsample with
-  additive blend. Targets are half/quarter/eighth resolution.
+- **Bloom:** threshold (soft knee) → 3-level downsample → 9-tap tent upsample
+  with additive blending. Targets are half/quarter/eighth resolution; the
+  half-resolution result is composited before tone mapping.
+- **LDR stage:** tone mapping writes to an RGBA8 target so FXAA and the GUI have
+  a gamma-encoded image to work on.
 - **Tone mapping:** exposure (EV) → ACES fitted → gamma 2.2. Optional
   `d3d.set_exposure()` and auto-exposure later.
-- **FXAA:** quality 3.11 on medium/high; off on low.
+- **FXAA:** quality 3.11 (12-tap). The pass always runs; `fxaa_params.z`
+  switches between the filter and a pass-through so quality tiers do not fork
+  the frame graph.
 - **Debug:** cascades, shadow map, normals, light complexity, overdraw. Debug
   views are compiled behind `#ifdef D3D_DEBUG` where possible and selected by a
   material constant at runtime.
@@ -280,6 +294,9 @@ requires gameplay scripts, so a project can use d3d without any d3d Lua module.
 | M2 | Point/spot lights, fog, sky, bloom, FXAA, quality tiers | 60 fps at 1080p on the reference scene |
 | M3 | IBL, camera rigs, prefabs, debug views, manual | A new project can start from a prefab in < 10 min |
 | M4 | Clustered lighting, spot shadows, SSAO, release | 100+ lights at stable frame time |
+
+M2 is partially landed: point/spot lights, fog, sky, bloom and FXAA are in the
+example; quality tiers and the 1080p performance target remain.
 
 ## 12. Risks and mitigations
 

@@ -3,6 +3,8 @@
 
 function init(self)
     go.set("#ground", "base_color", vmath.vector4(0.38, 0.40, 0.44, 1))
+    -- Rough ground so the low sun does not paint a mirror-like glare.
+    go.set("#ground", "material_params", vmath.vector4(0.0, 0.95, 0.0, 0.5))
     go.set("#cube1", "base_color", vmath.vector4(0.85, 0.22, 0.18, 1))
     go.set("#cube2", "base_color", vmath.vector4(0.20, 0.65, 0.32, 1))
     go.set("#cube3", "base_color", vmath.vector4(0.18, 0.42, 0.88, 1))

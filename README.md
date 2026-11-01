@@ -6,12 +6,12 @@ d3d packages the rendering pipeline, PBR materials, lighting, shadows, cameras
 and gameplay-ready prefabs that a 3D game needs, so a project can start at
 "beautiful 3D scene" instead of "empty render script".
 
-> Status: **M1 vertical slice**. HDR PBR shading, cascaded directional shadows
-> and ACES tone mapping are implemented and compile with Defold 1.14.0. The
-> example has been verified on desktop Linux under software OpenGL; HTML5 and
-> mobile are next.
+> Status: **M2 vertical slice**. HDR PBR shading, cascaded directional shadows,
+> a procedural sky, three-level bloom, ACES tone mapping and FXAA compile with
+> Defold 1.14.0. The example has been verified on desktop Linux under software
+> OpenGL; HTML5 and mobile are next.
 
-![d3d example: five PBR cubes casting cascaded shadows](docs/images/example.png)
+![d3d example: PBR cubes under a procedural sky with a blooming sun](docs/images/example.png)
 
 ## What works today
 
@@ -21,10 +21,15 @@ and gameplay-ready prefabs that a 3D game needs, so a project can start at
 - Defold `LightBuffer` integration: ambient, directional, point and spot lights.
 - Three-cascade directional shadow maps with PCF, normal-offset bias and
   texel-snapped cascade fitting.
-- Distance fog.
-- ACES tone mapping + gamma in a fullscreen post pass.
-- A self-contained example: orbit camera, moving sun, coloured cubes and
-  checker-textured PBR material.
+- Distance fog that meets the sky at the horizon.
+- Procedural sky: zenith/horizon gradient, angular sun disk and glow, drawn
+  depth-tested so it only shades uncovered pixels.
+- Three-level bloom: soft-knee prefilter, box downsample, additive tent
+  upsample, composited in the tone mapper.
+- ACES tone mapping + gamma into an LDR target, then FXAA 3.11 to the
+  backbuffer.
+- A self-contained example: orbit camera, moving sun, coloured cubes, a
+  120 m ground plane and checker-textured PBR material.
 
 ## Quick start
 
@@ -38,8 +43,8 @@ want to regenerate the binary assets.
 # Or open game.project in the Defold editor and press Build & Run.
 ```
 
-The example auto-orbits the camera and slowly rotates the sun so the cascades
-and shadow filtering are visible immediately.
+The example auto-orbits the camera and slowly rotates the sun so the sky, the
+blooming sun and the cascaded shadows are visible immediately.
 
 ## Repository layout
 
@@ -56,8 +61,9 @@ game.project         the example project (or add d3d/ as a library dependency)
 ### Pipeline at a glance
 
 ```
-shadow cascades (3 × depth) → HDR scene (RGBA16F + depth)
-    → ACES tonemap + gamma → GUI
+shadow cascades (3 × depth) → HDR scene (RGBA16F + depth) + sky
+    → bloom (1/2, 1/4, 1/8 res) → ACES tonemap + gamma (LDR)
+    → FXAA → GUI
 ```
 
 The render script reads the built-in camera component and light components; no
@@ -67,7 +73,7 @@ parallel camera or light system is introduced. See `docs/ARCHITECTURE.md`.
 
 - `docs/ARCHITECTURE.md` — frame graph, module layout, conventions, milestones.
 - `docs/RESEARCH.md` — what d3d takes from Scene3D and Illumination, and why.
-- `docs/IMPLEMENTATION.md` — what the M1 slice does and what is still missing.
+- `docs/IMPLEMENTATION.md` — what the M2 slice does and what is still missing.
 - `docs/defold/` — 444 official Defold manual/API/example pages, offline.
 
 ## Why

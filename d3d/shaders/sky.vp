@@ -1,0 +1,16 @@
+#version 140
+
+// Sky pass. The mesh is authored in clip space and placed exactly at the far
+// plane; the material's depth test (LEQUAL, no depth write) keeps it behind
+// every opaque fragment, so only uncovered pixels are shaded.
+
+in highp vec4 position;
+in mediump vec2 texcoord0;
+
+out mediump vec2 var_texcoord0;
+
+void main()
+{
+    var_texcoord0 = texcoord0;
+    gl_Position = vec4(position.xy, 1.0, 1.0);
+}

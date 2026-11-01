@@ -93,7 +93,7 @@ def write_gltf(path: Path, positions, normals, uvs, indices, name: str) -> None:
     print(f"wrote {path.relative_to(ROOT)} ({path.stat().st_size} bytes)")
 
 
-def box(name: str, size: tuple[float, float, float]) -> None:
+def box(name: str, size: tuple[float, float, float], uv_scale: float = 1.0) -> None:
     hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
     faces = [
         ([(hx, -hy, hz), (hx, -hy, -hz), (hx, hy, -hz), (hx, hy, hz)], (1, 0, 0)),
@@ -108,14 +108,19 @@ def box(name: str, size: tuple[float, float, float]) -> None:
         base = len(positions)
         positions.extend(verts)
         normals.extend([normal] * 4)
-        uvs.extend([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)])
+        uvs.extend([
+            (0.0, 0.0), (uv_scale, 0.0),
+            (uv_scale, uv_scale), (0.0, uv_scale),
+        ])
         indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
     write_gltf(ASSETS / f"{name}.gltf", positions, normals, uvs, indices, name.title())
 
 
 def cube() -> None:
     box("cube", (1.0, 1.0, 1.0))
-    box("ground", (12.0, 0.2, 12.0))
+    # Large enough that its far edge disappears into the fog instead of
+    # exposing the sky's below-horizon colour.
+    box("ground", (120.0, 0.2, 120.0), uv_scale=10.0)
 
 
 def fullscreen_quad() -> None:

@@ -1,0 +1,106 @@
+name: "d3d_sky"
+tags: "d3d_sky"
+vertex_program: "/d3d/shaders/sky.vp"
+fragment_program: "/d3d/shaders/sky.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+
+fragment_constants {
+  name: "sky_params"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 5.0
+    y: 30.0
+    z: 0.35
+    w: 0.012
+  }
+}
+
+fragment_constants {
+  name: "sky_zenith"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.09
+    y: 0.18
+    z: 0.42
+    w: 1.0
+  }
+}
+
+fragment_constants {
+  name: "sky_horizon"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.55
+    y: 0.65
+    z: 0.8
+    w: 1.0
+  }
+}
+
+fragment_constants {
+  name: "sky_ground"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.1
+    y: 0.11
+    z: 0.12
+    w: 1.0
+  }
+}
+
+fragment_constants {
+  name: "sky_sun_color"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 1.0
+    y: 0.92
+    z: 0.78
+    w: 1.0
+  }
+}
+
+fragment_constants {
+  name: "sun_direction"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.0
+    y: 1.0
+    z: 0.0
+    w: 0.0
+  }
+}
+
+fragment_constants {
+  name: "sky_basis_right"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 1.0
+    y: 0.0
+    z: 0.0
+    w: 1.0
+  }
+}
+
+fragment_constants {
+  name: "sky_basis_up"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.0
+    y: 1.0
+    z: 0.0
+    w: 1.0
+  }
+}
+
+fragment_constants {
+  name: "sky_basis_forward"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.0
+    y: 0.0
+    z: -1.0
+    w: 0.0
+  }
+}
+
+max_page_count: 0
