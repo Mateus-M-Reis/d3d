@@ -166,20 +166,22 @@ official directional-shadow example.
   world rotation and builds the cascades. No hand-placed shadow camera is
   required (unlike the official example), but a `debug_shadow_camera` option can
   visualize a cascade.
-- **Cascades:** 3 by default (1–4 configurable). Practical split scheme with a
-  logarithmic blend (`lambda = 0.75`), plus a 10% overlap blend between
-  cascades.
-- **Atlas:** a single depth texture, 2×2 tiles at 2048² (high), 1024² (low).
-  Each cascade renders into its tile with `render.set_viewport()`; the tile
-  offset/scale is passed to the receiver shader.
+- **Cascades:** up to 3 (2 on medium, 3 on high; low disables shadows). Practical
+  split scheme with a logarithmic blend (`lambda = 0.75`), plus a 10% overlap
+  blend between cascades.
+- **Atlas (planned):** a single depth texture, 2×2 tiles at 2048² (high) and
+  1024² (low). Each cascade renders into its tile with `render.set_viewport()`;
+  the tile offset/scale is passed to the receiver shader. The current slice uses
+  one depth target per cascade instead.
 - **Stability:** fit each cascade to the camera frustum slice, snap the
   orthographic center to a shadow texel, and use a bounding sphere for the
   light rotation so the map does not shimmer when the camera rotates.
 - **Bias:** back-face culling for closed meshes, polygon offset at caster time,
   slope-scaled normal bias at receiver time. Defaults follow the official
   example, then are tuned per quality tier.
-- **Filtering:** 3×3 PCF by default, 5×5 on high, hard comparison on low.
-  Nearest-filtered depth texture and explicit comparisons.
+- **Filtering:** PCF width selected by tier: 3×3 on medium, 5×5 on high, and
+  1×1 when shadows are explicitly enabled on low. Nearest-filtered depth texture
+  and explicit comparisons.
 - **Cutout shadows:** a `shadow_depth_cutout` variant samples albedo alpha and
   discards, for foliage and fences.
 - Skinned/morph/instanced casters need vertex-deformation variants; tracked as
@@ -221,9 +223,9 @@ official directional-shadow example.
 
 ## 7. Post-processing
 
-- **Bloom:** threshold (soft knee) → 3-level downsample → 9-tap tent upsample
-  with additive blending. Targets are half/quarter/eighth resolution; the
-  half-resolution result is composited before tone mapping.
+- **Bloom:** threshold (soft knee) → 1–3 level downsample (tier-dependent, 3 on
+  high) → 9-tap tent upsample with additive blending. Targets start at half
+  resolution; the first bloom mip is composited before tone mapping.
 - **LDR stage:** tone mapping writes to an RGBA8 target so FXAA and the GUI have
   a gamma-encoded image to work on.
 - **Tone mapping:** exposure (EV) → ACES fitted → gamma 2.2. Optional
@@ -295,8 +297,9 @@ requires gameplay scripts, so a project can use d3d without any d3d Lua module.
 | M3 | IBL, camera rigs, prefabs, debug views, manual | A new project can start from a prefab in < 10 min |
 | M4 | Clustered lighting, spot shadows, SSAO, release | 100+ lights at stable frame time |
 
-M2 is partially landed: point/spot lights, fog, sky, bloom and FXAA are in the
-example; quality tiers and the 1080p performance target remain.
+M2 is functionally landed: point/spot lights, fog, sky, bloom, FXAA and the
+low/medium/high quality tiers are in the example. The 1080p hardware-GPU
+performance target and HTML5/mobile validation remain.
 
 ## 12. Risks and mitigations
 

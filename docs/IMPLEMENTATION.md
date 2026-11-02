@@ -8,6 +8,7 @@ Keep this file updated as milestones land.
 | Area | Files |
 | --- | --- |
 | Frame graph | `d3d/d3d.render_script` |
+| Quality tiers | `d3d/render/config.lua`, `d3d/d3d.render_script` |
 | Configuration | `d3d/render/config.lua`, `[d3d]` section in `game.project` |
 | CSM fitting | `d3d/render/csm.lua` |
 | Targets | `d3d/render/targets.lua` |
@@ -24,20 +25,24 @@ Keep this file updated as milestones land.
 ### Frame
 
 1. Read the built-in camera component (`camera.get_view/get_projection/...`).
-2. Fit three cascades to the camera frustum slices and the sun direction.
+2. Fit one to three cascades to the camera frustum slices and the sun direction,
+   according to the selected quality tier or explicit overrides.
 3. Render one depth-only target per cascade with a material override.
 4. Render opaque models into an `RGBA16F` colour target with a depth texture.
 5. Draw the procedural sky at the far plane with `LEQUAL` and no depth write, so
    it only shades pixels the scene left at the depth clear value.
-6. Bloom: soft-knee prefilter the scene at half resolution, downsample to
-   quarter and eighth, then add the smaller mips back with `ONE, ONE` blending.
+6. Bloom, when enabled: soft-knee prefilter the scene at half resolution,
+   downsample through the configured number of levels, then add the smaller mips
+   back with `ONE, ONE` blending.
 7. Composite bloom, exposure, ACES and gamma into an `RGBA8` LDR target.
-8. Run FXAA from the LDR target to the default framebuffer.
+8. Run FXAA from the LDR target to the default framebuffer (pass-through when
+   the tier disables it).
 9. Draw GUI/text on top.
 
-Shadows are sampled with a 3×3 PCF kernel, a slope-scaled normal bias and
-caster-side back-face culling with a global polygon offset. The cascade centre
-is snapped to the shadow texel grid to reduce shimmering.
+Shadows are sampled with a 1×1, 3×3 or 5×5 PCF kernel selected by the tier (or
+`d3d.shadow_pcf`), with a slope-scaled normal bias and caster-side back-face
+culling plus a global polygon offset. The cascade centre is snapped to the
+shadow texel grid to reduce shimmering.
 
 Normal mapping uses a derivative-based cotangent frame, so meshes do not need a
 tangent attribute. It is opt-in: set `material_params.z` to `1` after binding a
@@ -49,8 +54,22 @@ differences between GL, Metal and Vulkan. Its horizon colour defaults to the fog
 colour, so distant geometry dissolves into the sky without a seam.
 
 Bloom targets and the LDR target are recreated together with the scene target
-on resize. The final bloom result lives in the half-resolution mip; the tone
-mapper samples it bilinearly and multiplies by `d3d.bloom_intensity`.
+on resize. The final bloom result lives in the first bloom mip; the tone mapper
+samples it bilinearly and multiplies by `d3d.bloom_intensity`.
+
+### Quality tiers
+
+`config.lua` resolves `d3d.quality` (`low`, `medium`, `high`; default `high`)
+into a preset at startup. Presets set shadows, cascade count, shadow resolution,
+PCF width, bloom levels and FXAA. Each of those values can still be overridden
+by its own `d3d.*` key, so a project can start from a tier and tune one setting.
+The full preset table is in `README.md`.
+
+An unknown tier prints a warning and falls back to `high`. Values are clamped:
+cascades 1–3, shadow resolution at least 256, PCF 1/3/5 and bloom levels 0–3.
+Setting `d3d.bloom_levels = 0` also disables bloom. `d3d.stats = 1` prints the
+resolved tier and frame time once per second for benchmark runs; it is off by
+default.
 
 ## Engine notes
 
@@ -74,6 +93,11 @@ mapper samples it bilinearly and multiplies by `d3d.bloom_intensity`.
   convention to build its view ray (`ndc.y = 1 - 2 * texcoord.y`).
 - Shadow casters use back-face culling plus polygon offset, matching the
   official directional-shadow example.
+- `render.clear()` obeys the **depth write mask**. The post/FXAA passes leave
+  depth writes disabled, so `render_scene()` enables the mask *before* clearing
+  the scene target. Without that, stale depth accumulates and blocks the sky and
+  geometry on every frame; the shadow pass used to hide the bug by enabling the
+  mask as a side effect.
 - `./scripts/build.sh` compiles resources but does not create `game.arcd`;
   add `--archive` when running `dmengine` from `build/default`.
 - `dmengine` aborts in `dmCrash::InitializeCrash` when `$HOME` is read-only,
@@ -112,6 +136,10 @@ Additional checks performed:
 - **FXAA:** captured a static frame (`camera` and `sun` speed `0`) with FXAA on
   and off. Pixel differences were confined to geometry edges and the sky
   gradient, and a 3× crop showed the expected edge blending with the filter on.
+- **Quality tiers:** after the depth-clear fix, `low`, `medium` and `high` were
+  each built and captured under the same harness. The logs reported the expected
+  cascade, PCF, bloom and FXAA settings, and high with `d3d.shadows = 0` was
+  used as the regression test for the shadowless path.
 
 This is a software OpenGL path, not a hardware-GPU smoke test. HTML5 and mobile
 remain unverified.
@@ -124,9 +152,10 @@ remain unverified.
   feature is not visible in the default scene.
 - One directional shadow caster; point/spot shadows are not rendered.
 - Three separate depth targets (2048² in the example) instead of one atlas; the
-  architecture calls for a 2×2 atlas in M2.
-- Bloom uses three fixed mip levels; there are no quality tiers, lens dirt or
-  anamorphic streaks.
+  architecture calls for a 2×2 atlas.
+- Bloom supports 0–3 levels but has no lens dirt or anamorphic streaks.
+- Quality tiers are resolved at startup; there is no runtime quality switch or
+  device-based default yet.
 - FXAA is the only anti-aliasing path: no MSAA or temporal AA.
 - The sky is a stylised gradient with a sun disk, not atmospheric scattering;
   it does not receive fog or light from the scene.
@@ -136,9 +165,9 @@ remain unverified.
 
 ## Next steps
 
-1. Add quality tiers (bloom levels, shadow resolution/PCF width, FXAA on/off)
-   and measure 1080p frame time on a hardware GPU.
-2. Verify the frame on HTML5, mobile and a hardware GPU.
-3. Add a shadow atlas and 5×5 PCF for the high tier.
-4. Port the Scene3D camera rigs (first-person, orbit with input, photo mode) as
+1. Measure 1080p frame time on a hardware GPU and verify the frame on HTML5 and
+   mobile; the current numbers come from Mesa llvmpipe.
+2. Add a 2×2 shadow atlas and cutout/skinned shadow variants.
+3. Port the Scene3D camera rigs (first-person, orbit with input, photo mode) as
    scripts that drive the built-in camera component.
+4. Add runtime quality switching and device-based tier defaults.

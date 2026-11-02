@@ -7,9 +7,9 @@ and gameplay-ready prefabs that a 3D game needs, so a project can start at
 "beautiful 3D scene" instead of "empty render script".
 
 > Status: **M2 vertical slice**. HDR PBR shading, cascaded directional shadows,
-> a procedural sky, three-level bloom, ACES tone mapping and FXAA compile with
+> quality tiers, a procedural sky, bloom, ACES tone mapping and FXAA compile with
 > Defold 1.14.0. The example has been verified on desktop Linux under software
-> OpenGL; HTML5 and mobile are next.
+> OpenGL; HTML5, mobile and hardware GPUs are next.
 
 ![d3d example: PBR cubes under a procedural sky with a blooming sun](docs/images/example.png)
 
@@ -19,15 +19,18 @@ and gameplay-ready prefabs that a 3D game needs, so a project can start at
 - Metallic-roughness PBR: GGX distribution, Smith visibility, Schlick Fresnel.
 - Derivative-based normal mapping, opt-in through the PBR material constant.
 - Defold `LightBuffer` integration: ambient, directional, point and spot lights.
-- Three-cascade directional shadow maps with PCF, normal-offset bias and
-  texel-snapped cascade fitting.
+- One to three cascaded directional shadow maps (tier-dependent), with 1×1, 3×3
+  or 5×5 PCF, normal-offset bias and texel-snapped cascade fitting.
 - Distance fog that meets the sky at the horizon.
 - Procedural sky: zenith/horizon gradient, angular sun disk and glow, drawn
   depth-tested so it only shades uncovered pixels.
-- Three-level bloom: soft-knee prefilter, box downsample, additive tent
-  upsample, composited in the tone mapper.
+- Configurable bloom: 0–3 levels of soft-knee prefilter, box downsample and
+  additive tent upsample, composited in the tone mapper.
 - ACES tone mapping + gamma into an LDR target, then FXAA 3.11 to the
   backbuffer.
+- Quality tiers (`low`, `medium`, `high`) that select shadows, cascade count,
+  shadow resolution, PCF width, bloom levels and FXAA. Every tier default can
+  still be overridden by its own `d3d.*` key.
 - A self-contained example: orbit camera, moving sun, coloured cubes, a
   120 m ground plane and checker-textured PBR material.
 
@@ -46,6 +49,22 @@ want to regenerate the binary assets.
 The example auto-orbits the camera and slowly rotates the sun so the sky, the
 blooming sun and the cascaded shadows are visible immediately.
 
+### Quality tiers
+
+Set `d3d.quality` in the `[d3d]` section of `game.project`:
+
+| Tier | Shadows | Cascades | Shadow map | PCF | Bloom | FXAA |
+| --- | --- | --- | --- | --- | --- | --- |
+| `low` | off | 1 | 1024² | 1×1 | off | off |
+| `medium` | on | 2 | 1536² | 3×3 | 2 levels | on |
+| `high` (default) | on | 3 | 2048² | 5×5 | 3 levels | on |
+
+Every tier value can be overridden by its own key, for example
+`d3d.shadows = 0`, `d3d.cascades = 1`, `d3d.shadow_pcf = 3`,
+`d3d.bloom_levels = 2` or `d3d.fxaa = 0`. Set `d3d.stats = 1` to print the
+selected tier and frame time once per second during benchmarks; it is off by
+default.
+
 ## Repository layout
 
 ```
@@ -61,9 +80,9 @@ game.project         the example project (or add d3d/ as a library dependency)
 ### Pipeline at a glance
 
 ```
-shadow cascades (3 × depth) → HDR scene (RGBA16F + depth) + sky
-    → bloom (1/2, 1/4, 1/8 res) → ACES tonemap + gamma (LDR)
-    → FXAA → GUI
+shadow cascades (1–3 × depth) → HDR scene (RGBA16F + depth) + sky
+    → bloom (0–3 levels, 1/2 to 1/8 res) → ACES tonemap + gamma (LDR)
+    → FXAA (optional) → GUI
 ```
 
 The render script reads the built-in camera component and light components; no

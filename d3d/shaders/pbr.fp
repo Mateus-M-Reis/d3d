@@ -147,6 +147,20 @@ float shadow_visibility(highp vec4 shadow_coord, sampler2D shadow_map,
     float spacing = 1.0;
     float step_size = texel * spacing;
 
+    if (kernel >= 4.5)
+    {
+        float visibility = 0.0;
+        for (int y = -2; y <= 2; ++y)
+        {
+            for (int x = -2; x <= 2; ++x)
+            {
+                vec2 offset = vec2(float(x), float(y)) * step_size;
+                visibility += sample_shadow(shadow_map, coord + vec3(offset, 0.0), receiver_depth);
+            }
+        }
+        return visibility / 25.0;
+    }
+
     if (kernel >= 2.5)
     {
         float visibility = 0.0;

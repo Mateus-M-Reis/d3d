@@ -1,10 +1,10 @@
 -- d3d render script.
 --
 -- Passes:
---   1. shadow cascades (depth-only, one target per cascade)
+--   1. shadow cascades (depth-only, optional, one target per cascade)
 --   2. scene into an HDR target (opaque PBR)
 --   3. sky, depth-tested against the scene (LEQUAL, no depth write)
---   4. bloom: prefilter, 3-level downsample, 2-level additive upsample
+--   4. bloom: prefilter, configurable downsample/upsample chain (optional)
 --   5. exposure + bloom composite + ACES tone mapping + gamma into an LDR target
 --   6. FXAA from the LDR target to the default framebuffer
 --   7. GUI/text on top
@@ -62,7 +62,7 @@ local function make_post_constants()
     local constants = render.constant_buffer()
     constants.post_params = vmath.vector4(config.exposure, 1.0, 2.2, 0.12)
     constants.bloom_params = vmath.vector4(
-        config.bloom and config.bloom_intensity or 0.0,
+        config.bloom and config.bloom_levels > 0 and config.bloom_intensity or 0.0,
         0.0,
         0.0,
         0.0
@@ -270,7 +270,7 @@ local function update_frame_constants(self, view_position, splits, cascades)
     )
     frame.shadow_params = vmath.vector4(
         1.0 / config.shadow_resolution,
-        3.0,
+        config.shadow_pcf,
         config.shadow_bias,
         config.shadow_slope_bias
     )
@@ -317,6 +317,9 @@ end
 local function render_scene(self, width, height, camera_enabled)
     render.set_render_target(self.scene_target)
     render.set_viewport(0, 0, width, height)
+    -- glClear obeys the depth write mask; the previous post/FXAA pass leaves
+    -- it disabled. Enable it before clearing or stale depth survives frames.
+    render.set_depth_mask(true)
     render.clear({
         [graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(
             config.clear_red,
@@ -333,7 +336,6 @@ local function render_scene(self, width, height, camera_enabled)
         set_default_camera(self)
     end
 
-    render.set_depth_mask(true)
     render.set_depth_func(graphics.COMPARE_FUNC_LESS)
     render.enable_state(graphics.STATE_DEPTH_TEST)
     render.enable_state(graphics.STATE_CULL_FACE)
@@ -427,6 +429,45 @@ local function render_gui(self, width, height)
     render.disable_state(graphics.STATE_STENCIL_TEST)
 end
 
+local function log_quality_summary()
+    print(string.format(
+        "d3d quality: tier=%s shadows=%s cascades=%d shadow_resolution=%d pcf=%dx%d "
+            .. "bloom=%s levels=%d fxaa=%s hdr=%s",
+        config.quality,
+        tostring(config.shadows),
+        config.cascade_count,
+        config.shadow_resolution,
+        config.shadow_pcf,
+        config.shadow_pcf,
+        tostring(config.bloom),
+        config.bloom_levels,
+        tostring(config.fxaa),
+        tostring(config.hdr)
+    ))
+end
+
+-- One line per second so a benchmark run can be read straight from the engine
+-- log. Off by default.
+local function update_stats(self, dt)
+    if not config.stats then
+        return
+    end
+
+    self.stats_time = self.stats_time + dt
+    self.stats_frames = self.stats_frames + 1
+    if self.stats_time >= 1.0 and self.stats_frames > 0 then
+        local fps = self.stats_frames / self.stats_time
+        print(string.format(
+            "d3d stats: tier=%s fps=%.2f frame_ms=%.2f",
+            config.quality,
+            fps,
+            1000.0 / fps
+        ))
+        self.stats_time = 0.0
+        self.stats_frames = 0
+    end
+end
+
 function init(self)
     self.pred_model = render.predicate({ "d3d_model" })
     self.pred_sky = render.predicate({ "d3d_sky" })
@@ -448,6 +489,12 @@ function init(self)
     self.bloom = make_bloom_constants()
     self.sky = make_sky_constants()
     self.fxaa = make_fxaa_constants()
+    self.stats_time = 0.0
+    self.stats_frames = 0
+
+    if config.stats then
+        log_quality_summary()
+    end
 
     update_targets(self)
     create_shadow_targets(self)
@@ -507,6 +554,8 @@ function update(self, dt)
     render_post(self, width, height)
     render_fxaa(self, width, height)
     render_gui(self, width, height)
+
+    update_stats(self, dt)
 end
 
 function on_message(self, message_id, message)

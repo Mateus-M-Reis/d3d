@@ -9,21 +9,24 @@ Guidance for AI agents working on **d3d**, a modular 3D extension for the
 2. `docs/ARCHITECTURE.md` — frame graph, layout, conventions, milestones.
 3. `docs/RESEARCH.md` — what was learned from Scene3D and Illumination and why
    the architecture differs.
-4. `docs/IMPLEMENTATION.md` — current M1 status and known gaps.
+4. `docs/IMPLEMENTATION.md` — current M2 status and known gaps.
 
 ## Repository state
 
-The project is at **M1: working vertical slice**. The following are implemented
-and compile with Defold 1.14.0 / bob 1.14.0:
+The project is at **M2: quality-tier vertical slice**. The following are
+implemented and compile with Defold 1.14.0 / bob 1.14.0:
 
-- `d3d/d3d.render_script` — HDR scene pass, three shadow cascades, ACES post.
-- `d3d/render/{config,csm,targets}.lua` — configuration, CSM fitting, targets.
-- `d3d/shaders/{pbr,shadow_depth,fullscreen,post}.*` — modern GLSL only.
-- `d3d/materials/{pbr,shadow_depth,post}.material`.
+- `d3d/d3d.render_script` — HDR scene pass, quality tiers, CSM, sky, bloom,
+  ACES post and FXAA.
+- `d3d/render/{config,csm,targets}.lua` — quality presets, CSM fitting, targets.
+- `d3d/shaders/{pbr,shadow_depth,sky,fullscreen,post,post_bloom_*,post_fxaa}.*`
+  — modern GLSL only.
+- `d3d/materials/{pbr,shadow_depth,sky,post,post_bloom_*,post_fxaa}.material`.
 - `example/` — orbit camera, moving sun, PBR cubes, generated assets.
 
-Not implemented yet: IBL, bloom, FXAA, spot/point shadow maps, clustered
-lighting, camera input rigs, mobile quality tiers.
+Not implemented yet: IBL, spot/point shadow maps, clustered lighting, camera
+input rigs, runtime quality switching, and HTML5/mobile/hardware-GPU
+verification.
 
 The two reference projects in the repository root are **local study copies**:
 
@@ -111,8 +114,9 @@ luajit -bl path/to/file.lua >/dev/null
 glslangValidator -S frag path/to/file.fs
 ```
 
-The example has not been run inside a full engine in this environment yet, so
-treat visual output as unverified until a runtime capture is added.
+The example has been run with Defold 1.14.0 under Xvfb/Mesa llvmpipe; see
+`docs/IMPLEMENTATION.md` for the capture and tier checks. Hardware GPU, HTML5
+and mobile output remain unverified.
 
 Do not commit `bob.jar`, JRE archives, `build/` or `.tools/`.
 
