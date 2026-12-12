@@ -301,6 +301,10 @@ M2 is functionally landed: point/spot lights, fog, sky, bloom, FXAA and the
 low/medium/high quality tiers are in the example. The 1080p hardware-GPU
 performance target and HTML5/mobile validation remain.
 
+M3 is in progress. The four camera rigs, orbit/first-person/photo prefabs and
+`docs/CAMERAS.md` have landed, and the example now instantiates the orbit
+prefab. IBL, debug views and the remaining manual sections are still open.
+
 ## 12. Risks and mitigations
 
 | Risk | Mitigation |

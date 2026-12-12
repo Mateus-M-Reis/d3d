@@ -1,9 +1,32 @@
 name: "main"
 scale_along_z: 1
 
-embedded_instances {
+instances {
   id: "camera"
-  data: "components {\n  id: \"orbit\"\n  component: \"/example/orbit_camera.script\"\n  properties {\n    id: \"speed\"\n    value: \"6.0\"\n    type: PROPERTY_TYPE_NUMBER\n  }\n  properties {\n    id: \"pitch\"\n    value: \"1.0\"\n    type: PROPERTY_TYPE_NUMBER\n  }\n  properties {\n    id: \"distance\"\n    value: \"6.2\"\n    type: PROPERTY_TYPE_NUMBER\n  }\n}\nembedded_components {\n  id: \"camera\"\n  type: \"camera\"\n  data: \"aspect_ratio: 1.0\\nfov: 0.7854\\nnear_z: 0.1\\nfar_z: 100.0\\nauto_aspect_ratio: 1\\n\"\n}\n"
+  prototype: "/d3d/prefabs/camera_orbit.go"
+  component_properties {
+    id: "orbit"
+    properties {
+      id: "target"
+      value: "0.0, 0.8, 0.0"
+      type: PROPERTY_TYPE_VECTOR3
+    }
+    properties {
+      id: "distance"
+      value: "6.2"
+      type: PROPERTY_TYPE_NUMBER
+    }
+    properties {
+      id: "pitch"
+      value: "1.0"
+      type: PROPERTY_TYPE_NUMBER
+    }
+    properties {
+      id: "auto_orbit_speed"
+      value: "6.0"
+      type: PROPERTY_TYPE_NUMBER
+    }
+  }
 }
 embedded_instances {
   id: "sun"

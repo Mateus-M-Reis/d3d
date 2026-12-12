@@ -6,8 +6,9 @@ d3d packages the rendering pipeline, PBR materials, lighting, shadows, cameras
 and gameplay-ready prefabs that a 3D game needs, so a project can start at
 "beautiful 3D scene" instead of "empty render script".
 
-> Status: **M2 vertical slice**. HDR PBR shading, cascaded directional shadows,
-> quality tiers, a procedural sky, bloom, ACES tone mapping and FXAA compile with
+> Status: **M2 vertical slice plus the first M3 camera slice**. HDR PBR
+> shading, cascaded directional shadows, quality tiers, a procedural sky, bloom,
+> ACES tone mapping, FXAA, four camera rigs and camera prefabs compile with
 > Defold 1.14.0. The example has been verified on desktop Linux under software
 > OpenGL; HTML5, mobile and hardware GPUs are next.
 
@@ -31,7 +32,9 @@ and gameplay-ready prefabs that a 3D game needs, so a project can start at
 - Quality tiers (`low`, `medium`, `high`) that select shadows, cascade count,
   shadow resolution, PCF width, bloom levels and FXAA. Every tier default can
   still be overridden by its own `d3d.*` key.
-- A self-contained example: orbit camera, moving sun, coloured cubes, a
+- Camera rigs for orbit, first-person, follow and free-fly photo modes, plus
+  ready-to-use camera prefabs. See `docs/CAMERAS.md`.
+- A self-contained example: orbit camera prefab, moving sun, coloured cubes, a
   120 m ground plane and checker-textured PBR material.
 
 ## Quick start
@@ -47,7 +50,9 @@ want to regenerate the binary assets.
 ```
 
 The example auto-orbits the camera and slowly rotates the sun so the sky, the
-blooming sun and the cascaded shadows are visible immediately.
+blooming sun and the cascaded shadows are visible immediately. The camera is an
+instance of `d3d/prefabs/camera_orbit.go`; `docs/CAMERAS.md` covers the other
+rigs and the input bindings they expect.
 
 ### Quality tiers
 
@@ -69,6 +74,8 @@ default.
 
 ```
 d3d/                 the library: render script, shaders, materials, modules
+d3d/camera/          orbit, first-person, follow and photo camera rigs
+d3d/prefabs/         camera prefabs with the built-in camera component
 example/             the Defold project used to develop and demo the library
 docs/                architecture, research notes, offline Defold documentation
 docs/defold/         official Defold docs mirror (see its README)
@@ -92,7 +99,8 @@ parallel camera or light system is introduced. See `docs/ARCHITECTURE.md`.
 
 - `docs/ARCHITECTURE.md` — frame graph, module layout, conventions, milestones.
 - `docs/RESEARCH.md` — what d3d takes from Scene3D and Illumination, and why.
-- `docs/IMPLEMENTATION.md` — what the M2 slice does and what is still missing.
+- `docs/CAMERAS.md` — camera rigs, prefabs, input actions and properties.
+- `docs/IMPLEMENTATION.md` — what the M2/M3 slices do and what is still missing.
 - `docs/defold/` — 444 official Defold manual/API/example pages, offline.
 
 ## Why

@@ -1,0 +1,102 @@
+-- Smooth follow camera rig.
+--
+-- Attach to the camera game object and set `target` to the game object or
+-- component to follow. The rig keeps a damped position behind the target and
+-- looks slightly above its origin. Set `use_target_rotation` to false for a
+-- fixed world-space offset instead of following the target's yaw.
+--
+-- The rig deliberately does not test collisions; games that need a camera
+-- boom should ray-cast before applying the offset, or use a dedicated
+-- collision-aware controller.
+
+local camera_math = require("d3d.camera.camera_math")
+
+go.property("target", msg.url())
+go.property("distance", 6.0)
+go.property("height", 2.5)
+go.property("look_height", 1.0)
+go.property("position_damping", 6.0)
+go.property("rotation_damping", 8.0)
+go.property("look_ahead", 0.15)
+go.property("use_target_rotation", true)
+go.property("acquire_input_focus", false)
+
+local function desired_position(self, target_position, target_rotation)
+    local offset = vmath.vector3(0, self.height, self.distance)
+    if self.use_target_rotation then
+        offset = vmath.rotate(target_rotation, offset)
+    end
+    return target_position + offset
+end
+
+local function look_angles(from, to)
+    local direction = to - from
+    if vmath.length_sqr(direction) < 1e-8 then
+        return 0, 0
+    end
+    direction = vmath.normalize(direction)
+
+    local yaw = math.deg(math.atan2(-direction.x, -direction.z))
+    local pitch = math.deg(math.asin(camera_math.clamp(direction.y, -1.0, 1.0)))
+    return yaw, pitch
+end
+
+function init(self)
+    self.enabled = true
+
+    if self.target.path == go.get_id() then
+        print("d3d.camera_follow: target is not set, camera rig disabled")
+        self.enabled = false
+        return
+    end
+
+    local target_position = go.get_position(self.target)
+    local target_rotation = go.get_rotation(self.target)
+    local position = desired_position(self, target_position, target_rotation)
+
+    go.set_position(position)
+
+    self.yaw, self.pitch = look_angles(
+        position,
+        target_position + vmath.vector3(0, self.look_height, 0)
+    )
+    go.set_rotation(camera_math.rotation(self.yaw, self.pitch))
+
+    self.last_target_position = target_position
+    self.target_velocity = vmath.vector3(0, 0, 0)
+
+    if self.acquire_input_focus then
+        msg.post(".", "acquire_input_focus")
+    end
+end
+
+function update(self, dt)
+    if not self.enabled then
+        return
+    end
+
+    local target_position = go.get_position(self.target)
+    local target_rotation = go.get_rotation(self.target)
+
+    if dt > 0 then
+        local velocity = (target_position - self.last_target_position) / dt
+        self.target_velocity = camera_math.damp_vector(self.target_velocity, velocity, 8.0, dt)
+    end
+    self.last_target_position = target_position
+
+    local position = desired_position(self, target_position, target_rotation)
+    go.set_position(camera_math.damp_vector(
+        go.get_position(), position, self.position_damping, dt
+    ))
+
+    local look_target = target_position + vmath.vector3(0, self.look_height, 0)
+    look_target = look_target + self.target_velocity * self.look_ahead
+
+    local yaw, pitch = look_angles(go.get_position(), look_target)
+    local yaw_delta = camera_math.wrap_yaw(yaw - self.yaw)
+    local alpha = 1.0 - math.exp(-self.rotation_damping * dt)
+
+    self.yaw = camera_math.wrap_yaw(self.yaw + yaw_delta * alpha)
+    self.pitch = self.pitch + (pitch - self.pitch) * alpha
+    go.set_rotation(camera_math.rotation(self.yaw, self.pitch))
+end

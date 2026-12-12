@@ -19,6 +19,8 @@ Keep this file updated as milestones land.
 | Bloom | `d3d/shaders/post_bloom_*.fp`, `d3d/materials/post_bloom_*.material` |
 | Tone mapping | `d3d/shaders/post.fp`, `d3d/materials/post.material` |
 | FXAA | `d3d/shaders/post_fxaa.fp`, `d3d/materials/post_fxaa.material` |
+| Camera rigs | `d3d/camera/camera_{orbit,fp,follow,photo}.script`, `d3d/camera/camera_math.lua` |
+| Camera prefabs | `d3d/prefabs/camera_{orbit,fp,photo}.go` |
 | Example | `example/main.collection`, `example/*.script`, generated assets |
 | Tooling | `scripts/build.sh`, `tools/generate_assets.py`, `tools/generate_collection.py` |
 
@@ -70,6 +72,33 @@ cascades 1–3, shadow resolution at least 256, PCF 1/3/5 and bloom levels 0–3
 Setting `d3d.bloom_levels = 0` also disables bloom. `d3d.stats = 1` prints the
 resolved tier and frame time once per second for benchmark runs; it is off by
 default.
+
+### Camera rigs
+
+Camera rigs are scripts beside the built-in camera component, not a parallel
+camera system: the component still supplies the view and projection matrices,
+and the render script still reads the URL from `d3d.camera`. `camera_math.lua`
+keeps the yaw/pitch convention (`0` looks down `-Z`, positive pitch looks up) in
+one place.
+
+- `camera_orbit.script` orbits a world-space target, with drag rotation, wheel
+  zoom and an optional auto-orbit speed.
+- `camera_fp.script` walks on the horizontal plane, with Q/E vertical movement,
+  Shift sprint and drag-to-look.
+- `camera_follow.script` damps toward a target's back offset, leads by a short
+  look-ahead and derives its rotation from the point it looks at.
+- `camera_photo.script` is a smooth free-fly camera with a wheel-adjusted base
+  speed for captures.
+
+`d3d/prefabs/camera_{orbit,fp,photo}.go` bundle a rig with a camera component.
+The follow rig needs a target URL, so it ships as a script only. The example
+collection now instantiates the orbit prefab and overrides `target`, `distance`,
+`pitch` and `auto_orbit_speed` through `component_properties`.
+
+Pointer movement is read from `action.dx`/`action.dy`. Defold only dispatches
+pointer movement when a mouse trigger is bound, so the documentation calls that
+out. There is no pointer lock in 1.14; the rigs use drag-to-look instead. The
+orbit and follow rigs deliberately do not ray-cast a collision boom.
 
 ## Engine notes
 
@@ -140,6 +169,16 @@ Additional checks performed:
   each built and captured under the same harness. The logs reported the expected
   cascade, PCF, bloom and FXAA settings, and high with `d3d.shadows = 0` was
   used as the regression test for the shadowless path.
+- **Camera prefab:** the example collection was changed from an embedded camera
+  game object to an instance of `d3d/prefabs/camera_orbit.go`, with the orbit
+  properties overridden at the instance. A fresh `--archive` build captured the
+  same scene at 1280×720 under a headless cage/pixman session, confirming the
+  prefab, script component and camera component resolve and that the auto-orbit
+  still runs. A second headless session instantiated the first-person and photo
+  prefabs and an embedded follow rig alongside the orbit camera; all four
+  initialised and updated without script errors. Input-driven behaviour was not
+  exercised, so the rigs pass `luajit -bl`, bob and startup/update, not an
+  interactive control test.
 
 This is a software OpenGL path, not a hardware-GPU smoke test. HTML5 and mobile
 remain unverified.
@@ -162,12 +201,16 @@ remain unverified.
 - No IBL, SSAO or clustered lighting yet.
 - Alpha blending is not a separate pass; only opaque/cutout materials.
 - `MAX_LIGHT_COUNT` is 32 and must match `[light] max_count` in `game.project`.
+- Camera rigs use drag-to-look because Defold 1.14 has no pointer-lock API. The
+  orbit and follow rigs have no collision-aware boom. All four rigs were
+  instantiated and updated headlessly, but the input-driven paths were not
+  exercised interactively.
 
 ## Next steps
 
 1. Measure 1080p frame time on a hardware GPU and verify the frame on HTML5 and
    mobile; the current numbers come from Mesa llvmpipe.
 2. Add a 2×2 shadow atlas and cutout/skinned shadow variants.
-3. Port the Scene3D camera rigs (first-person, orbit with input, photo mode) as
-   scripts that drive the built-in camera component.
+3. Add IBL (irradiance cubemap, prefiltered specular chain, BRDF LUT) and the
+   debug views, then finish the M3 manual.
 4. Add runtime quality switching and device-based tier defaults.

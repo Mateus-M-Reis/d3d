@@ -13,8 +13,9 @@ Guidance for AI agents working on **d3d**, a modular 3D extension for the
 
 ## Repository state
 
-The project is at **M2: quality-tier vertical slice**. The following are
-implemented and compile with Defold 1.14.0 / bob 1.14.0:
+The project is at **M2: quality-tier vertical slice**, with the first **M3**
+slice landed. The following are implemented and compile with Defold 1.14.0 /
+bob 1.14.0:
 
 - `d3d/d3d.render_script` — HDR scene pass, quality tiers, CSM, sky, bloom,
   ACES post and FXAA.
@@ -22,10 +23,13 @@ implemented and compile with Defold 1.14.0 / bob 1.14.0:
 - `d3d/shaders/{pbr,shadow_depth,sky,fullscreen,post,post_bloom_*,post_fxaa}.*`
   — modern GLSL only.
 - `d3d/materials/{pbr,shadow_depth,sky,post,post_bloom_*,post_fxaa}.material`.
-- `example/` — orbit camera, moving sun, PBR cubes, generated assets.
+- `d3d/camera/{camera_orbit,camera_fp,camera_follow,camera_photo}.script` and
+  `d3d/camera/camera_math.lua` — rigs driving the built-in camera component.
+- `d3d/prefabs/camera_{orbit,fp,photo}.go` — camera prefabs; `docs/CAMERAS.md`.
+- `example/` — orbit camera prefab, moving sun, PBR cubes, generated assets.
 
-Not implemented yet: IBL, spot/point shadow maps, clustered lighting, camera
-input rigs, runtime quality switching, and HTML5/mobile/hardware-GPU
+Not implemented yet: IBL, debug views, spot/point shadow maps, clustered
+lighting, runtime quality switching, and HTML5/mobile/hardware-GPU
 verification.
 
 The two reference projects in the repository root are **local study copies**:
